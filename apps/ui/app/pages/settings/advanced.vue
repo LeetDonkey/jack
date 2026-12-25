@@ -5,6 +5,10 @@
 
     <USeparator />
 
+    <HistorySection />
+
+    <USeparator />
+
     <OtherKeysSection />
 
     <USeparator />

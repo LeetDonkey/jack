@@ -41,6 +41,13 @@ const problem = computed(() => (peer.value ? peerProblem(name.value, peer.value)
 const build = computed(() => (peer.value ? buildSummary(peer.value.version, peer.value.build, props.now) : null))
 const limitsText = computed(() => limitsSummary(props.limits))
 
+// What they downloaded from you (their keys) and you from them (their peer).
+const historyParties = computed(() => [
+  ...props.friend.keys.map(k => `key:${k.id}`),
+  ...(peer.value ? [`peer:${peer.value.id}`] : []),
+])
+const showHistory = ref(false)
+
 // What tells the keys apart; null when the card already says which one it is.
 const keyLabels = computed(() => friendKeyLabels(name.value, props.friend.keys, props.keyCreatedAt, props.now))
 
@@ -203,6 +210,21 @@ const menu = computed<DropdownMenuItem[][]>(() => {
       <ULink :to="settingsLink('bandwidth')" class="inline-block text-xs text-muted underline">
         {{ limitsLabel(friend.keys.length) }}: {{ limitsText }}
       </ULink>
+    </div>
+
+    <!-- The last files moved with this friend, both ways. Loaded when opened, so
+         the page doesn't ask for every friend's history at once. -->
+    <div v-if="historyParties.length" class="border-t border-default pt-2">
+      <UButton
+        :label="showHistory ? 'Hide recent files' : 'Recent files'"
+        :icon="showHistory ? 'i-ph-caret-up' : 'i-ph-clock-counter-clockwise'"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        class="-ml-2"
+        @click="showHistory = !showHistory"
+      />
+      <TransferHistoryList v-if="showHistory" :parties="historyParties" :page-size="5" compact hide-peer class="pt-2" />
     </div>
 
     <!-- Name matches jack never applies by itself. -->

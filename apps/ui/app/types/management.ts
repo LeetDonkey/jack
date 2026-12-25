@@ -440,6 +440,32 @@ export interface TorznabConfig {
 
 export type TorznabConfigPatch = { [K in keyof TorznabConfig]?: TorznabConfig[K] | null }
 
+// config.history with defaults applied (GET), and its PATCH body (`null` restores a default).
+export interface HistoryConfig {
+  retentionDays: number
+}
+
+export type HistoryConfigPatch = { [K in keyof HistoryConfig]?: HistoryConfig[K] | null }
+
+// One file a friend downloaded from us (upload) or we downloaded from a friend
+// (download), from GET /transfers/history.
+export interface TransferHistoryEntry {
+  id: number
+  direction: 'upload' | 'download'
+  // `key:<api key id>` for uploads, `peer:<peer id>` for downloads.
+  party: string
+  peer: string
+  filename: string
+  itemId: string | null
+  downloadId: number | null
+  startedAt: string
+  endedAt: string
+  bytes: number
+  extraBytes: number
+  totalBytes: number | null
+  completed: boolean
+}
+
 // GET /friends: reachability and traffic per friend, both directions.
 export interface TrafficWindow {
   today: number

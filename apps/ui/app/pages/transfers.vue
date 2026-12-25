@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { BandwidthConfig, BandwidthPeriod, TransferDirectionSummary, TransferInfo, Weekday } from '~/types/management'
+import type { BandwidthConfig, BandwidthPeriod, HistoryConfig, TransferDirectionSummary, TransferInfo, Weekday } from '~/types/management'
 import type { TransfersWithPause } from '~/types/tools'
 
 const { request } = useManagement()
@@ -28,6 +28,10 @@ watch(() => data.value?.schedulePeriod, (next, prev) => {
   if (next != null && next !== prev)
     void refreshBandwidth()
 })
+
+// How long the history below is kept; jack's default until the config is read.
+const { data: historyConfig } = useLazyAsyncData('transfers-history-config', () => request<HistoryConfig | null>('config/history'))
+const retentionText = computed(() => `${historyConfig.value?.retentionDays ?? 180} days`)
 
 const WEEKDAYS: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 const dayLabel = (day: Weekday) => day.charAt(0).toUpperCase() + day.slice(1)
@@ -223,6 +227,22 @@ const columns: TableColumn<TransferInfo>[] = [
             </UCard>
           </div>
         </template>
+
+        <!-- Finished transfers. Only on a jack that keeps a history. -->
+        <section class="space-y-2 pt-4">
+          <h2 class="text-sm font-semibold text-highlighted">
+            History
+          </h2>
+          <UCard variant="subtle">
+            <TransferHistoryList />
+          </UCard>
+          <p class="text-xs text-muted">
+            Kept for {{ retentionText }}.
+            <ULink :to="settingsLink('history')" class="underline">
+              Change
+            </ULink>
+          </p>
+        </section>
       </div>
     </template>
   </UDashboardPanel>

@@ -65,6 +65,8 @@ operate jack day to day:
   - ***Advanced***:
     - ***RSS feed***: the
       [`torznab`](../reference/configuration.md#torznab) block.
+    - ***Transfer history***: how long the history under ***Live traffic***
+      is kept, the [`history`](../reference/configuration.md#history) block.
     - ***API keys for other tools***: keys that aren't on a friend's card
       ([below](#settings-advanced)).
     - ***About***: which build jack and jack-ui run, and ***Copy support
@@ -199,6 +201,14 @@ until the next 08:00, or ***Until I resume***:
 While a pause lasts, the button reads, for example, ***Sharing paused until
 18:30***, with ***Resume*** next to it. The ***Dashboard*** says so under
 ***Right now***. A pause survives a restart of jack.
+
+***History*** below lists finished transfers, newest first: the file, the
+friend, when it ended and how much moved. A transfer that stopped before the
+end says how far it got. Filter by ***Shared with friends*** or ***Downloaded
+from friends***, and ***Show older*** pages back. Entries are kept 180 days by
+default ([`history.retentionDays`](../reference/configuration.md#history-retentiondays)).
+Each friend's card has ***Recent files*** with the last five files moved with
+that friend, both ways.
 
 ## Friends
 

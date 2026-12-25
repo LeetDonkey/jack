@@ -12,6 +12,7 @@ export const SETTINGS_SECTIONS = {
   'bandwidth': '/settings/bandwidth',
   'notifications': '/settings/notifications',
   'rss': '/settings/advanced',
+  'history': '/settings/advanced',
   'other-keys': '/settings/advanced',
   'about': '/settings/advanced',
 } as const
