@@ -385,11 +385,13 @@ export class IntroductionsService {
         this.leftOut.add(peer.id)
         // Also a friend whose jack answers with a refusal: the health check
         // logs the reason, so this line doesn't claim they don't answer.
-        logger.info({ peer: name }, `jack can't reach ${name}; introductions leave them out until it can`)
+        // Debug only: the health check already logs a friend going offline and
+        // coming back, and a flaky host made these lines repeat all day.
+        logger.debug({ peer: name }, `jack can't reach ${name}; introductions leave them out until it can`)
       }
       else {
         this.leftOut.delete(peer.id)
-        logger.info({ peer: name }, `jack reaches ${name} again; introductions include them`)
+        logger.debug({ peer: name }, `jack reaches ${name} again; introductions include them`)
       }
     }
     return !away

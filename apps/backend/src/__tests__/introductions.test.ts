@@ -507,7 +507,8 @@ describe('introductions between friends of friends', () => {
     let health: IntroPeerHealth = { online: true, lastSeenAt: new Date(now).toISOString() }
     const carol = friendCarol(20)
     const service = aliceWith(carol.peer, { health: () => health, now: () => new Date(now) })
-    const info = spyOn(logger, 'info')
+    // Logged at debug: the health check already logs offline/online at info.
+    const info = spyOn(logger, 'debug')
     const logged = () => info.mock.calls.map(call => call[1]).filter(message => typeof message === 'string' && message.includes('Carol'))
     try {
       await service.sync()
