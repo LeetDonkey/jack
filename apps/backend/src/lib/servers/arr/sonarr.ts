@@ -10,6 +10,7 @@ import { Semaphore } from '../../semaphore'
 import { setSpanAttributes } from '../../span-attributes'
 import { namedAfter } from '../../subtitles'
 import { withSpan } from '../../tracing'
+import { TtlCache } from '../../ttl-cache'
 import { ArrServerConnector, basename, PermanentManualImportError, pickSamples, stripExtension } from './base'
 import { releaseMedia } from './media'
 
@@ -22,6 +23,16 @@ const CreatedId = z.object({ id: z.number().int() })
 // all at once and Sonarr stalls past the request timeout.
 const EPISODE_FETCH_CONCURRENCY = 4
 
+// Friends' searches ask Sonarr for the whole series list (12 s for 189 series
+// measured on a busy Sonarr) and for ?tvdbId=, which Sonarr filters from that same
+// list (14 s). Both ran past the request timeout hundreds of times a month, so
+// searches answering friends read briefly cached copies. Adding a series and
+// importing a download still ask Sonarr directly.
+const SERIES_CACHE_MS = 5 * 60_000
+// One series' episode list (The Simpsons: 1.9 MB) is asked for by every search
+// that matches it.
+const EPISODE_CACHE_MS = 2 * 60_000
+
 interface SonarrManualImportCandidate {
   path?: string
   quality?: unknown
@@ -31,6 +42,9 @@ interface SonarrManualImportCandidate {
 }
 
 export class SonarrServerConnector extends ArrServerConnector {
+  private readonly seriesCache = new TtlCache<'all', SeriesWithId[]>(SERIES_CACHE_MS)
+  private readonly episodeCache = new TtlCache<number, EpisodeResource[]>(EPISODE_CACHE_MS)
+
   constructor(config: { url: string, apiKey: string, name: string, source: boolean, destination: boolean, autoregister: AutoRegisterConfig, headers?: ConnectorHeadersConfig }) {
     super({
       pingPath: '/api/v3/system/status',
@@ -92,6 +106,16 @@ export class SonarrServerConnector extends ArrServerConnector {
     return (Array.isArray(series) ? series : []).filter((s): s is SeriesWithId => s.id != null)
   }
 
+  /** The series list for answering searches, cached for SERIES_CACHE_MS. */
+  private cachedSeries(): Promise<SeriesWithId[]> {
+    return this.seriesCache.get('all', () => this.listSeries())
+  }
+
+  /** One series' episodes for answering searches, cached for EPISODE_CACHE_MS. */
+  private cachedEpisodes(seriesId: number): Promise<EpisodeResource[]> {
+    return this.episodeCache.get(seriesId, () => this.listEpisodes(seriesId))
+  }
+
   private async listEpisodes(seriesId: number): Promise<EpisodeResource[]> {
     const episodes = await this.arrGet<EpisodeResource[]>('/api/v3/episode', {
       seriesId: String(seriesId),
@@ -111,7 +135,7 @@ export class SonarrServerConnector extends ArrServerConnector {
   }
 
   private async releasesForSeries(series: SeriesWithId, filter?: (e: EpisodeResource) => boolean): Promise<Release[]> {
-    const episodes = await this.listEpisodes(series.id)
+    const episodes = await this.cachedEpisodes(series.id)
     return episodes
       .filter(e => e.hasFile && (!filter || filter(e)))
       .map(e => this.buildRelease(e, series, e.episodeFile))
@@ -136,7 +160,7 @@ export class SonarrServerConnector extends ArrServerConnector {
       'search.term': term,
     }, async (span) => {
       const needle = term.trim().toLowerCase()
-      const series = await this.listSeries()
+      const series = await this.cachedSeries()
       const matching = series.filter(s => !needle || (s.title ?? '').toLowerCase().includes(needle))
       const releases = await this.releasesForManySeries(matching)
       setSpanAttributes(span, { 'series.count': series.length, 'series.matched_count': matching.length, 'release.count': releases.length })
@@ -155,7 +179,7 @@ export class SonarrServerConnector extends ArrServerConnector {
   }
 
   protected override async doListReleases(): Promise<Release[]> {
-    return this.releasesForManySeries(await this.listSeries())
+    return this.releasesForManySeries(await this.cachedSeries())
   }
 
   protected override async doSearchByTvdbId(tvdbId: string, season?: number, episode?: number): Promise<Release[]> {
@@ -165,7 +189,8 @@ export class SonarrServerConnector extends ArrServerConnector {
       'search.season': season,
       'search.episode': episode,
     }, async (span) => {
-      const series = await this.listSeries({ tvdbId })
+      const wanted = Number(tvdbId)
+      const series = (await this.cachedSeries()).filter(s => s.tvdbId === wanted)
       const perSeries = await Promise.all(series.map(s => this.releasesForSeries(s, (e) => {
         if (season != null && e.seasonNumber !== season)
           return false
