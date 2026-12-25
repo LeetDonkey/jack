@@ -48,8 +48,71 @@ function maskSensitiveValue(value: unknown): unknown {
   return REDACTED
 }
 
+// Secrets passed as URL query parameters, e.g. `?apikey=...` in a Torznab URL.
+const SECRET_QUERY_PARAM = /([?&](?:api[-_]?key|token|access[-_]?token|password)=)[^&#\s"']+/gi
+
+export function redactSecretQueryParams(text: string): string {
+  return text.replace(SECRET_QUERY_PARAM, `$1${REDACTED}`)
+}
+
+// An Error's message and stack are own non-enumerable properties, so walking it
+// with Object.entries yields `{}` and the log line loses why something failed.
+// Keep what pino's err serializer would show, with secrets in it scrubbed.
+function redactError(err: Error, seen: Set<unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    type: err.name || err.constructor?.name || 'Error',
+    message: redactSecretQueryParams(String(err.message ?? '')),
+  }
+  if (err.stack)
+    out.stack = redactSecretQueryParams(err.stack)
+  for (const [key, val] of Object.entries(err)) {
+    if (key in out)
+      continue
+    out[key] = isSensitiveField(key) ? maskSensitiveValue(val) : redactNested(val, seen)
+  }
+  const cause = (err as { cause?: unknown }).cause
+  if (cause !== undefined && !('cause' in out))
+    out.cause = redactNested(cause, seen)
+  return out
+}
+
+function redactNested(value: unknown, seen: Set<unknown>): unknown {
+  if (typeof value === 'string')
+    return redactSecretQueryParams(value)
+  if (value === null || typeof value !== 'object')
+    return value
+  if (seen.has(value))
+    return '[circular]'
+  seen.add(value)
+  try {
+    if (value instanceof Error)
+      return redactError(value, seen)
+    if (Array.isArray(value))
+      return value.map(item => redactNested(item, seen))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, val]) => [
+        key,
+        isSensitiveField(key) ? maskSensitiveValue(val) : redactNested(val, seen),
+      ]),
+    )
+  }
+  finally {
+    seen.delete(value)
+  }
+}
+
+/**
+ * Scrub a log record before it is written. Like redactObject, and Errors become
+ * plain `{ type, message, stack, ... }` objects so a log line keeps why something
+ * failed, with secrets in query strings scrubbed. Only for logs: HTTP error
+ * bodies use redactObject, which must not expose stacks.
+ */
+export function redactLogRecord<T>(value: T): T {
+  return redactNested(value, new Set()) as T
+}
+
 // Recursively redact sensitive fields anywhere in an arbitrary value, leaving the
-// surrounding structure intact. Used to scrub log records before they're emitted.
+// surrounding structure intact. Used for HTTP error bodies and span attributes.
 export function redactObject<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map(item => redactObject(item)) as T

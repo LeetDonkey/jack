@@ -6,7 +6,7 @@ import { trace } from '@opentelemetry/api'
 import { logs, SeverityNumber } from '@opentelemetry/api-logs'
 import { levels, multistream, pino } from 'pino'
 import { getAppEnvs, isOtelEnabled } from './lib/envs'
-import { redactObject } from './lib/redact'
+import { redactLogRecord } from './lib/redact'
 import { fileSink, logHub } from './modules/logging/log-store'
 
 const envs = getAppEnvs()
@@ -31,7 +31,7 @@ const logFormatters = {
   // or the logged object itself) — something a mixin can't do, since its fields
   // are overridden by the logged object rather than the other way around.
   log(object: Record<string, unknown>) {
-    return redactObject(object)
+    return redactLogRecord(object)
   },
 }
 
