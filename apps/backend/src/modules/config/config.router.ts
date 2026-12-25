@@ -2,7 +2,7 @@ import type { ConfigController } from './config.controller'
 import { Hono } from 'hono'
 import { describeRoute, resolver } from 'hono-openapi'
 import { z } from 'zod'
-import { RawBandwidthConfig, RawDiscoveryConfig, RawDownloadsConfig, RawExternalJackConfig, RawJackConfigPatch, RawNotificationsConfig, RawPeerConfig, RawSecurityConfig, RawServerConfig, RawTorznabConfig } from '../../lib/config'
+import { RawBandwidthConfig, RawDiscoveryConfig, RawDownloadsConfig, RawExternalJackConfig, RawHistoryConfig, RawJackConfigPatch, RawNotificationsConfig, RawPeerConfig, RawSecurityConfig, RawServerConfig, RawTorznabConfig } from '../../lib/config'
 import { streamSnapshots } from '../../lib/sse'
 import { validator as zValidator } from '../../lib/validation'
 import { RegisterResponseSchema, ServerSaveResponseSchema } from '../registration/registration.schema'
@@ -58,6 +58,7 @@ export function getConfigRouter(controller: ConfigController) {
   app.get('/downloads', configDoc('Get the downloads block', 'The persisted downloads config, or null when downloads are not configured.'), c => c.json(controller.getDownloads()))
   app.get('/bandwidth', configDoc('Get the bandwidth block', 'Combined rate limits, the upload slot limit and the weekly schedule, with defaults applied. Null when bandwidth is not configured.'), c => c.json(controller.getBandwidth()))
   app.get('/torznab', configDoc('Get the torznab block', 'What the Torznab RSS feed offers: releases peers added within rssMaxAgeDays, newest first, at most rssMaxItems. Defaults apply when the block is absent.'), c => c.json(controller.getTorznab()))
+  app.get('/history', configDoc('Get the history block', 'How long the transfer history keeps its entries (retentionDays, default 180). Defaults apply when the block is absent.'), c => c.json(controller.getHistory()))
   app.get('/notifications', configDoc('Get the notifications block', 'Webhooks and which events to send, as stored: webhook URLs keep their {env}/{file} references.'), c => c.json(controller.getNotifications()))
   app.get('/discovery', configDoc('Get the discovery block', 'Public name and whether friends of friends may find you and whether you introduce your friends to each other, with defaults applied.'), c => c.json(controller.getDiscovery()))
   app.get('/security', configDoc('Get the security block', 'How the public port protects itself, with defaults applied: temporary bans (banEnabled, maxFailures, windowMinutes, banMinutes, trustedProxies, neverBan), the Torznab and qBittorrent APIs only for the LAN (lanOnlyArrApis, arrApiAlsoAllowed), and whether /openapi.json is served (publicOpenApi). `ignoredEntries` lists the stored entries of trustedProxies, neverBan and arrApiAlsoAllowed that jack ignores because they aren\'t an IP address or CIDR range, as `{ field, value }` (a value that isn\'t text is shown as JSON); the lists above leave them out, and the next PATCH removes them from the config file.'), c => c.json(controller.getSecurity()))
@@ -143,6 +144,10 @@ export function getConfigRouter(controller: ConfigController) {
 
     app.patch('/torznab', configDoc('Update the torznab block', 'Merges the given fields into the stored torznab config. `null` restores a default. Applies immediately.'), zValidator('json', RawTorznabConfig), async (c) => {
       return c.json(await controller.updateTorznab(c.req.valid('json')))
+    })
+
+    app.patch('/history', configDoc('Update the history block', 'Merges the given fields into the stored history config. `null` restores a default. A shorter retentionDays deletes older entries at the next prune (within 6 hours, or at the next start).'), zValidator('json', RawHistoryConfig), async (c) => {
+      return c.json(await controller.updateHistory(c.req.valid('json')))
     })
 
     app.patch('/notifications', configDoc('Update the notifications block', 'Merges the given fields into the stored notifications config. `null` restores a default; `webhooks` is replaced as a whole. Applies immediately.'), zValidator('json', RawNotificationsConfig), async (c) => {

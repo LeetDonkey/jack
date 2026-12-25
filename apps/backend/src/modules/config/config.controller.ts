@@ -280,6 +280,15 @@ export class ConfigController {
     return this.mutate(s => s.updateTorznab(input))
   }
 
+  /** Transfer history settings with defaults applied, or null when read-only. */
+  getHistory() {
+    return this.configService?.getHistory() ?? null
+  }
+
+  updateHistory(input: unknown) {
+    return this.mutate(s => s.updateHistory(input))
+  }
+
   /** The notifications block as stored (secret refs intact), or null when read-only. */
   getNotifications() {
     return this.configService?.getRawNotifications() ?? null

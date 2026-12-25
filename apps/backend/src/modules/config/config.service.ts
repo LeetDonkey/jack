@@ -5,7 +5,7 @@ import type { DownloadsRepository } from '../downloads/downloads.repository'
 import type { DestinationRegistration } from '../registration/registration.service'
 import { jsonc } from 'jsonc'
 import { atomicWriteFile } from '../../lib/atomic-write'
-import { BandwidthConfig, DiscoveryConfig, DownloadsConfig, ExternalJackConfig, ignoredSecurityEntries, JackConfig, NotificationsConfig, PeerConfig, RawBandwidthConfig, RawDiscoveryConfig, RawDownloadsConfig, RawExternalJackConfig, RawJackConfig, RawJackConfigPatch, RawNotificationsConfig, RawPeerConfig, RawSecurityConfig, RawServerConfig, RawTorznabConfig, SecurityConfig, ServerConfig, TorznabConfig, withoutIgnoredSecurityEntries } from '../../lib/config'
+import { BandwidthConfig, DiscoveryConfig, DownloadsConfig, ExternalJackConfig, HistoryConfig, ignoredSecurityEntries, JackConfig, NotificationsConfig, PeerConfig, RawBandwidthConfig, RawDiscoveryConfig, RawDownloadsConfig, RawExternalJackConfig, RawHistoryConfig, RawJackConfig, RawJackConfigPatch, RawNotificationsConfig, RawPeerConfig, RawSecurityConfig, RawServerConfig, RawTorznabConfig, SecurityConfig, ServerConfig, TorznabConfig, withoutIgnoredSecurityEntries } from '../../lib/config'
 import { BadRequestError } from '../../lib/errors/BadRequestError'
 import { ConflictError } from '../../lib/errors/ConflictError'
 import { NotFoundError } from '../../lib/errors/NotFoundError'
@@ -533,6 +533,28 @@ export class ConfigService {
       }
       TorznabConfig.parse(merged)
       const next = { ...this.raw, torznab: merged } as RawConfig
+      await this.persist(next)
+      this.raw = next
+    })
+  }
+
+  // ── History ────────────────────────────────────────────────────────────────
+  /** Transfer history settings with defaults applied (an absent block means defaults). */
+  getHistory(): HistoryConfig {
+    return HistoryConfig.parse(this.raw.history ?? {})
+  }
+
+  /** Patch the history block with the same merge rules as updateTorznab. Applies at the next prune. */
+  async updateHistory(input: unknown): Promise<void> {
+    const patch = RawHistoryConfig.parse(input)
+    return this.enqueue(async () => {
+      const merged: Record<string, unknown> = { ...(this.raw.history ?? {}), ...patch }
+      for (const [key, value] of Object.entries(merged)) {
+        if (value === null)
+          delete merged[key]
+      }
+      HistoryConfig.parse(merged)
+      const next = { ...this.raw, history: merged } as RawConfig
       await this.persist(next)
       this.raw = next
     })

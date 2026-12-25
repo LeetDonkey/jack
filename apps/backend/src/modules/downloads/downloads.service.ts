@@ -93,7 +93,7 @@ export class DownloadsService {
     coordinator?: DownloadOperationCoordinator,
     // Live speed tracking and the shared download rate limit. Optional so the
     // service still works standalone (tests, no management API).
-    private readonly transfersService?: Pick<TransfersService, 'monitor' | 'downloadLimiter' | 'ledger'>,
+    private readonly transfersService?: Pick<TransfersService, 'monitor' | 'downloadLimiter' | 'ledger' | 'history'>,
     options: { now?: () => number } = {},
   ) {
     this.now = options.now ?? Date.now
@@ -541,6 +541,7 @@ export class DownloadsService {
       try {
         const bytes = await source.peer.downloadSubtitle(source.itemId, entry.index, destPath, signal)
         this.transfersService?.ledger?.add('in', `peer:${source.peer.id}`, sourceName, bytes)
+        this.transfersService?.history?.addExtra('download', `peer:${source.peer.id}`, source.itemId, bytes)
         fetched++
       }
       catch (err) {
@@ -638,6 +639,7 @@ export class DownloadsService {
               offsetBytes: bytesBefore,
               party: `peer:${source.peer.id}`,
               downloadId: record.id > 0 ? record.id : undefined,
+              itemId: source.itemId,
             })
             try {
               await source.peer.downloadFile(source.itemId, record.destPath, {

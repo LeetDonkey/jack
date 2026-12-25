@@ -35,6 +35,8 @@ export interface TransferStart {
   party?: string
   /** The download row a download belongs to, so the UI can put speed and actions together. */
   downloadId?: number
+  /** The catalog item (release id) this file belongs to, for the transfer history. */
+  itemId?: string
   /**
    * Identifies one file transfer across requests. A transfer fetched in Range
    * windows ends and restarts every window; a start with the same key shortly
@@ -47,9 +49,29 @@ interface TrackedTransfer {
   info: Omit<TransferInfo, 'bytesPerSecond' | 'etaSeconds'>
   party?: string
   resumeKey?: string
+  itemId?: string
+  // Bytes actually moved, across every Range window (transferredBytes restarts at
+  // each window's offset).
+  movedBytes: number
   sampledBytes: number
   // Bytes moved in each of the last few ticks, newest last.
   samples: number[]
+}
+
+/** A transfer that ended for good: not continued by a next Range window. */
+export interface FinishedTransfer {
+  direction: TransferDirection
+  peer: string
+  party?: string
+  filename: string
+  itemId?: string
+  downloadId: number | null
+  startedAt: string
+  endedAt: string
+  movedBytes: number
+  totalBytes: number | null
+  /** The receiving side holds the whole file. */
+  completed: boolean
 }
 
 // Speed is averaged over this many one-second ticks.
@@ -68,6 +90,7 @@ export class TransferMonitor {
   private readonly transfers = new Map<string, TrackedTransfer>()
   private readonly lingering = new Map<string, { tracked: TrackedTransfer, endedAt: number }>()
   private readonly subscribers = new Set<() => void>()
+  private readonly finishedListeners = new Set<(transfer: FinishedTransfer) => void>()
   private timer: ReturnType<typeof setInterval> | undefined
   private nextId = 1
 
@@ -105,6 +128,8 @@ export class TransferMonitor {
         },
         party: input.party,
         resumeKey: input.resumeKey,
+        itemId: input.itemId,
+        movedBytes: 0,
         sampledBytes: offset,
         samples: [],
       }
@@ -117,8 +142,10 @@ export class TransferMonitor {
     let ended = false
     return {
       add: (bytes) => {
-        if (!ended)
+        if (!ended) {
           tracked.info.transferredBytes += bytes
+          tracked.movedBytes += bytes
+        }
       },
       setTotalBytes: (totalBytes) => {
         if (!ended)
@@ -133,6 +160,8 @@ export class TransferMonitor {
         this.transfers.delete(id)
         if (tracked.resumeKey)
           this.lingering.set(tracked.resumeKey, { tracked, endedAt: this.now().getTime() })
+        else
+          this.finish(tracked)
         if (this.transfers.size === 0 && this.lingering.size === 0)
           this.stopTicking()
         this.notify()
@@ -179,6 +208,12 @@ export class TransferMonitor {
     })
   }
 
+  /** Called once per transfer when it ends for good (after its last Range window). */
+  onFinished(listener: (transfer: FinishedTransfer) => void): () => void {
+    this.finishedListeners.add(listener)
+    return () => this.finishedListeners.delete(listener)
+  }
+
   subscribe(subscriber: () => void): () => void {
     this.subscribers.add(subscriber)
     return () => this.subscribers.delete(subscriber)
@@ -207,8 +242,37 @@ export class TransferMonitor {
   private purgeLingering(): void {
     const now = this.now().getTime()
     for (const [key, entry] of this.lingering) {
-      if (now - entry.endedAt > LINGER_MS)
+      if (now - entry.endedAt > LINGER_MS) {
         this.lingering.delete(key)
+        this.finish(entry.tracked, entry.endedAt)
+      }
+    }
+  }
+
+  private finish(tracked: TrackedTransfer, endedAtMs = this.now().getTime()): void {
+    if (this.finishedListeners.size === 0)
+      return
+    const { info } = tracked
+    const finished: FinishedTransfer = {
+      direction: info.direction,
+      peer: info.peer,
+      party: tracked.party,
+      filename: info.filename,
+      itemId: tracked.itemId,
+      downloadId: info.downloadId,
+      startedAt: info.startedAt,
+      endedAt: new Date(endedAtMs).toISOString(),
+      movedBytes: tracked.movedBytes,
+      totalBytes: info.totalBytes,
+      completed: info.totalBytes != null && info.transferredBytes >= info.totalBytes,
+    }
+    for (const listener of this.finishedListeners) {
+      try {
+        listener(finished)
+      }
+      catch {
+        // A failing observer must not break transfer accounting.
+      }
     }
   }
 

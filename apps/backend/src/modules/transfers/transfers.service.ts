@@ -2,6 +2,7 @@ import type { ActiveBandwidthLimits } from '../../lib/bandwidth/schedule'
 import type { BandwidthConfig } from '../../lib/config'
 import type { PauseState, PauseTarget } from './pause'
 import type { TrafficLedger } from './traffic-ledger'
+import type { TransferHistory } from './transfer-history'
 import type { TransferDirection, TransferInfo } from './transfer-monitor'
 import { RateLimiter } from '../../lib/bandwidth/rate-limiter'
 import { resolveBandwidthLimits } from '../../lib/bandwidth/schedule'
@@ -57,6 +58,8 @@ export class TransfersService {
   readonly uploadLimiter = new RateLimiter()
   /** Bytes per peer and day; absent where nothing needs it (tests). */
   readonly ledger?: TrafficLedger
+  /** One row per file moved, kept for history.retentionDays; absent in tests. */
+  readonly history?: TransferHistory
   private limits: ActiveBandwidthLimits = { downloadBytesPerSecond: null, uploadBytesPerSecond: null, periodIndex: null }
   private timer: ReturnType<typeof setInterval> | undefined
   private resumeTimer: ReturnType<typeof setTimeout> | undefined
@@ -75,6 +78,7 @@ export class TransfersService {
       monitor?: TransferMonitor
       now?: () => Date
       ledger?: TrafficLedger
+      history?: TransferHistory
       /** downloads.pausedUntil as stored now (bandwidth.pausedUntil comes with getBandwidth). */
       downloadsPausedUntil?: () => string | null | undefined
       /** Timer functions; tests inject fakes. */
@@ -85,12 +89,17 @@ export class TransfersService {
     this.now = options.now ?? (() => new Date())
     this.timers = options.timers ?? { setInterval, clearInterval, setTimeout, clearTimeout }
     this.ledger = options.ledger
+    this.history = options.history
+    const history = options.history
+    if (history)
+      this.monitor.onFinished(t => history.record(t))
     this.getDownloadsPausedUntil = options.downloadsPausedUntil ?? (() => null)
     this.refresh()
   }
 
   start(): void {
     this.ledger?.start()
+    this.history?.start()
     if (this.timer)
       return
     this.timer = this.timers.setInterval(() => this.refresh(), SCHEDULE_CHECK_MS)
@@ -108,6 +117,7 @@ export class TransfersService {
       this.timers.clearTimeout(this.resumeTimer)
     this.resumeTimer = undefined
     this.ledger?.stop()
+    this.history?.stop()
   }
 
   /** Re-resolve the limits and pauses in force from the current config and clock. */

@@ -21,7 +21,7 @@ const PIECES_PENDING_RETRY_AFTER_S = 30
 
 export function getPeerRouter(
   controller: PeerController,
-  transfers?: Pick<TransfersService, 'monitor' | 'uploadLimiter' | 'uploadRefusal' | 'ledger'>,
+  transfers?: Pick<TransfersService, 'monitor' | 'uploadLimiter' | 'uploadRefusal' | 'ledger' | 'history'>,
   pieceHasher?: Pick<PieceHasher, 'get'>,
 ) {
   const app = new Hono<{ Variables: AuthVariables }>()
@@ -120,6 +120,7 @@ export function getPeerRouter(
     // Small enough to send from memory, which works the same under node:http.
     const body = new Uint8Array(await file.arrayBuffer())
     transfers?.ledger?.add('out', party ?? 'master', c.get('apiKeyName') ?? 'unknown peer', body.byteLength)
+    transfers?.history?.addExtra('upload', party ?? 'master', c.req.param('itemId'), body.byteLength)
     return new Response(body, {
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -211,6 +212,7 @@ export function getPeerRouter(
       offsetBytes: result.type === 'partial' ? result.start : 0,
       party,
       resumeKey: result.type === 'partial' ? resumeKey : undefined,
+      itemId,
     })
     const body = createFileStream(result.body, {
       onChunk: async (bytes) => {

@@ -39,6 +39,7 @@ it alone.)
 | [`downloads.pausedUntil`](#downloads-pauseduntil) | Hold new downloads until a time |
 | [`torznab.rssMaxAgeDays`](#torznab-rssmaxagedays) | Age limit for releases in the RSS feed |
 | [`torznab.rssMaxItems`](#torznab-rssmaxitems) | Size limit for the RSS feed |
+| [`history.retentionDays`](#history-retentiondays) | How long the transfer history is kept |
 | [`bandwidth`](#bandwidth) | Speed limits, upload slots and per-friend limits |
 | [`notifications`](#notifications) | Webhooks for failures, offline friends and a daily summary |
 | [`discovery`](#discovery) | Meeting friends of friends |
@@ -493,6 +494,27 @@ its whole catalog and jack filters it.
 **Default:** `100`
 
 Upper bound on the number of releases in one feed. The newest are kept.
+
+## `history`
+
+The transfer history: one entry per file a friend downloaded from you and per
+file you downloaded from a friend. Optional; the default applies when the block
+is absent. Editable in ***Settings -> Advanced -> Transfer history***. The
+history is shown under ***Live traffic*** and on each friend's card, and the
+management API serves it at `GET /transfers/history`.
+
+A file fetched in Range windows, and retries of the same file with the same
+friend within 30 minutes, are one entry. Subtitle files count on the entry of
+their video.
+
+### `history.retentionDays`
+
+**Type:** `integer`\
+**Format:** days, 1 to 3650\
+**Default:** `180`
+
+Entries that ended longer ago are deleted. jack checks at start and every six
+hours, so a shorter time takes effect within six hours.
 
 ## `servers`
 

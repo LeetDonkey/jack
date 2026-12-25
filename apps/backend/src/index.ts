@@ -32,6 +32,7 @@ import { BanList } from './modules/security/ban-list'
 import { pendingRestart } from './modules/status/restart-pending'
 import { SystemNotices } from './modules/status/system-notices'
 import { localDay, TrafficLedger } from './modules/transfers/traffic-ledger'
+import { DEFAULT_RETENTION_DAYS, TransferHistory } from './modules/transfers/transfer-history'
 import { followDownloadsPause } from './modules/transfers/transfer-pauses'
 import { TransfersService } from './modules/transfers/transfers.service'
 
@@ -108,6 +109,8 @@ const transfersService = new TransfersService(
   currentMaxConcurrentDownloads,
   {
     ledger: new TrafficLedger(database.sqlite),
+    // Retention read live, so a changed history.retentionDays applies at the next prune.
+    history: new TransferHistory(database.sqlite, () => configService?.getHistory().retentionDays ?? config.history?.retentionDays ?? DEFAULT_RETENTION_DAYS),
     // Read live, like the bandwidth block: pausing is a config write.
     downloadsPausedUntil: () => configService ? configService.getRawDownloads()?.pausedUntil : config.downloads?.pausedUntil,
   },

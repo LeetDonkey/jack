@@ -27,6 +27,13 @@ const ResumeBody = z.object({
   what: z.enum(PAUSE_TARGETS).optional().describe('What to resume; both when absent'),
 })
 
+const HistoryQuerySchema = z.object({
+  direction: z.enum(['upload', 'download']).optional().describe('Only uploads (friends downloading from you) or downloads (from friends)'),
+  party: z.string().max(500).optional().describe('Only these parties, comma-separated: `key:<api key id>` and/or `peer:<peer id>`'),
+  before: z.iso.datetime({ offset: true }).optional().describe('Only entries that ended before this time (ISO 8601), for paging'),
+  limit: z.coerce.number().int().min(1).max(500).optional().describe('At most this many entries (default 50)'),
+})
+
 const PAUSE_DOC = 'Pausing `uploads` answers friends\' file requests with 503 "Sharing is paused" and `Retry-After` (the seconds until the pause ends, at most 60). Uploads already running finish, including the following 64 MiB Range windows of a friend\'s jack that fetches a large file in parts. Pausing `downloads` stops downloads from taking a slot: running transfers finish, the rest wait as `queued`. A friend\'s jack keeps retrying a paused upload for about 24 hours (its `downloads.retryWindowMs`), then gives up. The pause is saved as `bandwidth.pausedUntil` or `downloads.pausedUntil`, survives a restart, and ends by itself at `until`.'
 
 export function getTransfersRouter(service: TransfersService, pauses?: TransferPauses) {
@@ -47,6 +54,21 @@ export function getTransfersRouter(service: TransfersService, pauses?: TransferP
     security: [{ 'X-Management-Key': [] }],
     responses: { 200: { description: 'Live transfer snapshots', content: { 'text/event-stream': {} } } },
   }), c => streamSnapshots(c, () => service.snapshot(), subscriber => service.subscribe(subscriber)))
+
+  const history = service.history
+  if (history) {
+    app.get('/history', describeRoute({
+      tags: ['Transfers'],
+      summary: 'Transfer history',
+      description: 'Finished transfers, newest first: one entry per file a friend downloaded from you (`direction: "upload"`, `party` `key:<api key id>`) or you downloaded from a friend (`direction: "download"`, `party` `peer:<peer id>`). Range windows and retries of the same file within 30 minutes are one entry. `bytes` is what moved for the file itself, `extraBytes` its subtitle files, `completed` whether the receiving side got the whole file. Entries are kept `history.retentionDays` (default 180). Page with `before` set to the last entry\'s `endedAt`.',
+      security: [{ 'X-Management-Key': [] }],
+      responses: { 200: { description: '`{ entries: [...] }`', content: { 'application/json': {} } } },
+    }), zValidator('query', HistoryQuerySchema), (c) => {
+      const q = c.req.valid('query')
+      const parties = q.party?.split(',').map(p => p.trim()).filter(Boolean)
+      return c.json({ entries: history.list({ direction: q.direction, parties, before: q.before, limit: q.limit }) })
+    })
+  }
 
   if (pauses) {
     app.post('/pause', describeRoute({

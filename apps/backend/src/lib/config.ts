@@ -407,6 +407,21 @@ export const RawTorznabConfig = z.object({
 
 export type RawTorznabConfig = z.infer<typeof RawTorznabConfig>
 
+// The transfer history: one entry per file a friend downloaded from this
+// instance or it downloaded from a friend, kept this many days.
+export const HistoryConfig = z.object({
+  retentionDays: z.number().int().min(1).max(3650).default(180),
+})
+
+export type HistoryConfig = z.infer<typeof HistoryConfig>
+
+// PATCH body for the history block; `null` drops a key back to its default.
+export const RawHistoryConfig = z.object({
+  retentionDays: z.number().int().min(1).max(3650).nullish(),
+})
+
+export type RawHistoryConfig = z.infer<typeof RawHistoryConfig>
+
 // Where jack sends notifications. `discord` posts to a Discord webhook URL,
 // `ntfy` to an ntfy topic URL, `json` posts `{ event, title, message, at }`
 // (e.g. to a Home Assistant webhook). The URL usually embeds a secret.
@@ -598,6 +613,7 @@ export const AppConfig = z.object({
   downloads: DownloadsConfig.optional(),
   bandwidth: BandwidthConfig.optional(),
   torznab: TorznabConfig.optional(),
+  history: HistoryConfig.optional(),
   notifications: NotificationsConfig.optional(),
   discovery: DiscoveryConfig.optional(),
   security: SecurityConfig.optional(),
